@@ -1,0 +1,77 @@
+[project]
+name = "vodcut"
+version = "0.1.0"
+description = "Headless VOD highlight detection, Pepper-style animated captions and an MCP server for vertical gaming clips."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "vodcut contributors" }]
+keywords = ["ffmpeg", "highlights", "captions", "mcp", "whisper", "twitch"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Multimedia :: Video",
+]
+# Client-side (Fedora gaming PC) needs only these: probe, proxy, slice, upload, pull.
+dependencies = [
+    "pydantic>=2.6",
+    "pydantic-settings>=2.2",
+    "httpx>=0.27",
+    "typer>=0.12",
+    "rich>=13.7",
+]
+
+[project.optional-dependencies]
+# Ubuntu homelab server: API + worker + MCP + DSP + caption renderer + LLM curator.
+server = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "python-multipart>=0.0.9",
+    "mcp>=2.3,<3",
+    "numpy>=1.26",
+    "pillow>=10.3",
+    "openai>=1.30",
+]
+whisper = ["faster-whisper>=1.0.3"]
+# Just the stdio MCP bridge (`vodcut-mcp`) for the machine running Hermes.
+mcp = ["mcp>=2.3,<3"]
+s3 = ["boto3>=1.34"]
+dev = [
+    "vodcut[server]",
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.5",
+]
+
+[project.scripts]
+vodcut = "vodcut.client.cli:app"
+vodcut-mcp = "vodcut.server.mcp_server:main"
+
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vodcut"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"assets/fonts" = "vodcut/_assets/fonts"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["B008", "E501", "RUF001", "RUF002", "RUF003"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra"
+markers = [
+    "slow: tests that run real ffmpeg encodes (still < a few seconds each)",
+    "whisper: tests requiring faster-whisper + model download (opt-in via VODCUT_TEST_WHISPER=1)",
+]

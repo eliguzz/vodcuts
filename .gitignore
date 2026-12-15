@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+data/
+clips/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+*.mp4
+*.mkv
+*.wav
+# local test suite (kept out of the public repo)
+tests/
