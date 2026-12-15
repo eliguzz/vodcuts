@@ -1,0 +1,28 @@
+services:
+  vodcut:
+    build: .
+    image: vodcut:latest
+    container_name: vodcut
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # reach host services (e.g. Basalt) from the container
+    volumes:
+      - vodcut-data:/data          # SQLite DB, proxies, slices, renders, Whisper model cache
+    env_file:
+      - .env                       # copy .env.example → .env
+    environment:
+      VODCUT_DATA_DIR: /data
+    # Uncomment to let Whisper use the GPU (only if Basalt leaves VRAM headroom!)
+    # and set WHISPER_DEVICE=cuda + WHISPER_COMPUTE_TYPE=float16 in .env.
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+volumes:
+  vodcut-data:
