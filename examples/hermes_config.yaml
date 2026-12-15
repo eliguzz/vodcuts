@@ -1,0 +1,26 @@
+# Paste into ~/.hermes/config.yaml (merge with your existing keys).
+# Check the key names against your Hermes Agent version's docs: MCP server config
+# has changed between releases.
+
+mcp_servers:
+  # Option A (recommended): Streamable HTTP straight to the vodcut server.
+  vodcut:
+    url: "http://homelab.lan:8000/mcp"        # or http://<tailscale-name>:8000/mcp
+    headers:
+      Authorization: "Bearer change-me"        # = VODCUT_API_KEY on the server
+    timeout: 60
+
+  # Option B: stdio. Hermes spawns `vodcut-mcp`, which forwards to the server's REST API.
+  # Needs `uv tool install 'vodcut[mcp]'` (no server deps) on the machine running Hermes.
+  # vodcut-stdio:
+  #   command: "vodcut-mcp"
+  #   args: ["--server", "http://homelab.lan:8000"]
+  #   env:
+  #     VODCUT_API_KEY: "change-me"
+
+# Suggested system-prompt addition for Qwen4-35B-A3B:
+#   When asked to clip a stream: call vodcut list_jobs, then get_job_status until the job is
+#   ready, list_candidates, get_candidate_words for the 12-15 most promising candidates, and
+#   finally ONE render_batch call with your 10-12 picks. start_sec/end_sec are the
+#   slice-relative times from get_candidate_words; start 8-20 s before peak_sec so the
+#   lead-up is included. Leave voice_fx false unless asked.
