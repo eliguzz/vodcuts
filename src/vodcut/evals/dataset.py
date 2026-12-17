@@ -53,6 +53,7 @@ class EvalCandidate(BaseModel):
     reason: str = ""
     vod_start_sec: float
     vod_end_sec: float
+    vod_peak_sec: float | None = None
     slice_start_sec: float
     slice_duration_sec: float
     words: list[WordTimestamp] = Field(default_factory=list)

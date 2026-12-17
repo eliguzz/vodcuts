@@ -134,7 +134,7 @@ def submit(
         str, typer.Option(help="Game jargon / names to prime Whisper (initial_prompt)")
     ] = "",
     wait: Annotated[
-        bool, typer.Option("--wait", help="Wait for renders and download them")
+        bool, typer.Option("--wait", help="Wait for the server; with --auto, download the clips")
     ] = False,
     out: Annotated[Path, typer.Option(help="Download dir for --wait")] = Path("./clips"),
     keep_temp: Annotated[bool, typer.Option(help="Keep the proxy/slices scratch dir")] = False,
@@ -149,101 +149,113 @@ def submit(
         f"[bold]{video_path.name}[/]  {info.width}x{info.height} @ {info.fps:g} fps, "
         f"{_fmt_ts(info.duration)}  (encoder for proxy: {ff.pick_video_encoder()})"
     )
-    http = _client(server, api_key, timeout=900)
-    try:
-        _check(http.get("/health"))
-    except httpx.HTTPError as exc:
-        console.print(f"[red]Cannot reach vodcut server at {server}: {exc}[/]")
-        raise typer.Exit(1) from exc
+    with _client(server, api_key, timeout=900) as http:
+        try:
+            _check(http.get("/health"))
+        except httpx.HTTPError as exc:
+            console.print(f"[red]Cannot reach vodcut server at {server}: {exc}[/]")
+            raise typer.Exit(1) from exc
 
-    job = _check(
-        http.post(
-            "/api/jobs",
-            json={
-                "source_name": video_path.name,
-                "duration_sec": info.duration,
-                "width": info.width,
-                "height": info.height,
-                "fps": info.fps or 30.0,
-                "whisper_prompt": vocab,
-            },
-        )
-    )
-    job_id = job["job_id"]
-    console.print(f"Job [bold cyan]{job_id}[/] created")
-    scratch = Path(tempfile.mkdtemp(prefix=f"vodcut-{job_id}-"))
-    try:
-        # Phase 1: proxy
-        proxy = scratch / "proxy.mkv"
-        with _progress() as prog:
-            task = prog.add_task("Building proxy", total=info.duration)
-            ff.build_proxy(
-                video_path,
-                proxy,
-                on_progress=lambda s: prog.update(task, completed=s),
-                duration=info.duration,
+        job = _check(
+            http.post(
+                "/api/jobs",
+                json={
+                    "source_name": video_path.name,
+                    "duration_sec": info.duration,
+                    "width": info.width,
+                    "height": info.height,
+                    "fps": info.fps or 30.0,
+                    "whisper_prompt": vocab,
+                },
             )
-        size_mb = proxy.stat().st_size / 1e6
-        console.print(f"Proxy: {size_mb:.1f} MB")
-        with _progress(transfer=True) as prog:
-            task = prog.add_task("Uploading proxy", total=proxy.stat().st_size)
-            pf = _ProgressFile(proxy, prog, task)
-            files: dict[str, Any] = {"proxy": ("proxy.mkv", pf, "video/x-matroska")}
-            if chat:
-                files["chat"] = ("chat.json", chat.open("rb"), "application/json")
-            try:
-                res = _check(
-                    http.post(f"/api/jobs/{job_id}/proxy", files=files, data={"top_k": str(top)})
+        )
+        job_id = job["job_id"]
+        console.print(f"Job [bold cyan]{job_id}[/] created")
+        scratch = Path(tempfile.mkdtemp(prefix=f"vodcut-{job_id}-"))
+        try:
+            # Phase 1: proxy
+            proxy = scratch / "proxy.mkv"
+            with _progress() as prog:
+                task = prog.add_task("Building proxy", total=info.duration)
+                ff.build_proxy(
+                    video_path,
+                    proxy,
+                    on_progress=lambda s: prog.update(task, completed=s),
+                    duration=info.duration,
                 )
-            finally:
-                pf.close()
-        cands = res["candidates"]
-        console.print(f"Detected [bold]{len(cands)}[/] candidate moments")
-        if not cands:
-            return
-
-        # Phase 2: lossless slices
-        sliced: list[tuple[dict, Path, float]] = []
-        with _progress() as prog:
-            task = prog.add_task("Slicing (stream copy)", total=len(cands))
-            for c in cands:
-                dst = scratch / f"{c['candidate_id']}.mp4"
+            size_mb = proxy.stat().st_size / 1e6
+            console.print(f"Proxy: {size_mb:.1f} MB")
+            with _progress(transfer=True) as prog:
+                task = prog.add_task("Uploading proxy", total=proxy.stat().st_size)
+                pf = _ProgressFile(proxy, prog, task)
+                files: dict[str, Any] = {"proxy": ("proxy.mkv", pf, "video/x-matroska")}
+                cf = chat.open("rb") if chat else None
+                if cf:
+                    files["chat"] = ("chat.json", cf, "application/json")
                 try:
-                    si = ff.lossless_slice(
-                        video_path, c["slice_start_sec"], c["slice_end_sec"], dst
+                    res = _check(
+                        http.post(
+                            f"/api/jobs/{job_id}/proxy", files=files, data={"top_k": str(top)}
+                        )
                     )
-                    sliced.append((c, dst, si.actual_start))
-                except ff.FFmpegError as exc:
-                    console.print(f"[yellow]slice {c['candidate_id']} failed, skipping: {exc}[/]")
-                    http.post(f"/api/jobs/{job_id}/candidates/{c['candidate_id']}/skip")
-                prog.advance(task)
-        total_bytes = sum(p.stat().st_size for _, p, _ in sliced)
-        console.print(f"{len(sliced)} slices, {total_bytes / 1e6:.0f} MB total")
-        asyncio.run(_upload_slices(server, api_key, job_id, sliced, total_bytes))
+                finally:
+                    pf.close()
+                    if cf:
+                        cf.close()
+            cands = res["candidates"]
+            console.print(f"Detected [bold]{len(cands)}[/] candidate moments")
+            if not cands:
+                return
 
-        if auto:
-            r = _check(
-                http.post(
-                    f"/api/jobs/{job_id}/auto-curate",
-                    json={"clips": clips, "pill_color": pill_color, "allow_voice_fx": voice_fx},
+            # Phase 2: lossless slices
+            sliced: list[tuple[dict, Path, float]] = []
+            with _progress() as prog:
+                task = prog.add_task("Slicing (stream copy)", total=len(cands))
+                for c in cands:
+                    dst = scratch / f"{c['candidate_id']}.mp4"
+                    try:
+                        si = ff.lossless_slice(
+                            video_path, c["slice_start_sec"], c["slice_end_sec"], dst
+                        )
+                        sliced.append((c, dst, si.actual_start))
+                    except ff.FFmpegError as exc:
+                        console.print(
+                            f"[yellow]slice {c['candidate_id']} failed, skipping: {exc}[/]"
+                        )
+                        http.post(f"/api/jobs/{job_id}/candidates/{c['candidate_id']}/skip")
+                    prog.advance(task)
+            total_bytes = sum(p.stat().st_size for _, p, _ in sliced)
+            console.print(f"{len(sliced)} slices, {total_bytes / 1e6:.0f} MB total")
+            asyncio.run(_upload_slices(server, api_key, job_id, sliced, total_bytes))
+
+            if auto:
+                r = _check(
+                    http.post(
+                        f"/api/jobs/{job_id}/auto-curate",
+                        json={"clips": clips, "pill_color": pill_color, "allow_voice_fx": voice_fx},
+                    )
                 )
-            )
-            console.print(f"Auto-curate: {r.get('note', r['curate_status'])}")
-    finally:
-        if keep_temp:
-            console.print(f"Scratch kept at {scratch}")
-        else:
-            shutil.rmtree(scratch, ignore_errors=True)
+                console.print(f"Auto-curate: {r.get('note', r['curate_status'])}")
+        finally:
+            if keep_temp:
+                console.print(f"Scratch kept at {scratch}")
+            else:
+                shutil.rmtree(scratch, ignore_errors=True)
 
-    console.print(f"\n[bold green]Uploaded.[/] Job id: [bold cyan]{job_id}[/]")
-    if not wait:
-        console.print(
-            f"Your PC is free. Check progress with `vodcut status {job_id}`, fetch clips with "
-            f"`vodcut pull {job_id} --out {out}`."
-        )
-        return
-    _wait_for(http, job_id, expect_renders=auto)
-    _pull(http, job_id, out, cleanup=False)
+        console.print(f"\n[bold green]Uploaded.[/] Job id: [bold cyan]{job_id}[/]")
+        if not wait:
+            console.print(
+                f"Your PC is free. Check progress with `vodcut status {job_id}`, fetch clips with "
+                f"`vodcut pull {job_id} --out {out}`."
+            )
+            return
+        _wait_for(http, job_id, expect_renders=auto)
+        if auto:
+            _pull(http, job_id, out, cleanup=False)
+        else:
+            console.print(
+                f"Transcripts are ready. Pick clips with `vodcut curate {job_id}` or your agent."
+            )
 
 
 async def _upload_slices(
@@ -516,7 +528,8 @@ def eval_export(
                 {
                     "candidate_id": c["candidate_id"], "rank": c["rank"], "score": c["score"],
                     "reason": c["reason"], "vod_start_sec": c["vod_start_sec"],
-                    "vod_end_sec": c["vod_end_sec"], "slice_start_sec": c["slice_start_sec"],
+                    "vod_end_sec": c["vod_end_sec"], "vod_peak_sec": c.get("vod_peak_sec"),
+                    "slice_start_sec": c["slice_start_sec"],
                     "slice_duration_sec": c["slice_duration_sec"], "words": w["words"],
                 }
             )  # fmt: skip

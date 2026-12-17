@@ -7,7 +7,6 @@ actionable message (never a traceback) so LLM agents can self-correct.
 from __future__ import annotations
 
 import asyncio
-import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO
 
@@ -230,11 +229,11 @@ class VodcutService:
             raise ServiceError(f"Job {job_id} already has a proxy (status {job['status']}).", 409)
         suffix = proxy_suffix if proxy_suffix in (".mkv", ".mp4", ".webm") else ".mkv"
         proxy_path = self.storage.proxy_path(job_id, suffix)
-        await asyncio.to_thread(_save, proxy, proxy_path)
+        await asyncio.to_thread(_save, proxy, proxy_path, self.settings.max_upload_bytes)
         chat_path = None
         if chat is not None:
             chat_path = self.storage.chat_path(job_id)
-            await asyncio.to_thread(_save, chat, chat_path)
+            await asyncio.to_thread(_save, chat, chat_path, self.settings.max_upload_bytes)
         self.repo.update_job(
             job_id,
             status=JobStatus.DETECTING,
@@ -286,7 +285,7 @@ class VodcutService:
         if cand is None:
             raise ServiceError(f"Candidate {cid} not found in job {job_id}.", 404)
         path = self.storage.slice_path(job_id, cid)
-        await asyncio.to_thread(_save, data, path)
+        await asyncio.to_thread(_save, data, path, self.settings.max_upload_bytes)
         try:
             info = await asyncio.to_thread(probe, path)
         except FFmpegError as exc:
@@ -362,6 +361,7 @@ class VodcutService:
                     "status": c["status"],
                     "vod_start_sec": c["vod_start_sec"],
                     "vod_end_sec": c["vod_end_sec"],
+                    "vod_peak_sec": c["vod_peak_sec"],
                     "slice_start_sec": c["slice_start_sec"],
                     "slice_end_sec": c["slice_end_sec"],
                     "slice_duration_sec": c["slice_duration_sec"],
@@ -543,7 +543,8 @@ class VodcutService:
         if job["curate_status"] in ("pending", "running"):
             return {"job_id": job_id, "curate_status": job["curate_status"]}
         self.repo.update_job(job_id, auto_curate=req.model_dump(), curate_status="pending")
-        if job["status"] == JobStatus.READY.value:
+        # Re-read: the last slice may have finished since the first lookup.
+        if self._job(job_id)["status"] == JobStatus.READY.value:
             self.worker.enqueue_curate(job_id)
             note = "Curation queued."
         else:
@@ -559,8 +560,19 @@ class VodcutService:
         return {"job_id": job_id, "deleted": True, "freed_mb": round(freed / 1e6, 1)}
 
 
-def _save(src: BinaryIO, dst: Path) -> None:
+def _save(src: BinaryIO, dst: Path, max_bytes: int) -> None:
     tmp = dst.with_suffix(dst.suffix + ".part")
-    with open(tmp, "wb") as f:
-        shutil.copyfileobj(src, f, length=4 * 1024 * 1024)
-    tmp.replace(dst)
+    size = 0
+    try:
+        with open(tmp, "wb") as f:
+            while chunk := src.read(4 * 1024 * 1024):
+                size += len(chunk)
+                if size > max_bytes:
+                    raise ServiceError(
+                        f"Upload is over the {max_bytes / 2**20:g} MB limit (VODCUT_MAX_UPLOAD_MB).",
+                        413,
+                    )
+                f.write(chunk)
+        tmp.replace(dst)
+    finally:
+        tmp.unlink(missing_ok=True)

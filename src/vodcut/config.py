@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     max_upload_mb: int = Field(4096, validation_alias="VODCUT_MAX_UPLOAD_MB")
     font_path: Path | None = Field(None, validation_alias="VODCUT_FONT_PATH")
 
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_mb * 1024 * 1024
+
     # --- Detection defaults ---------------------------------------------------------------
     top_k: int = Field(25, validation_alias="VODCUT_TOP_K")
     # Asymmetric padding: the lead-up before a reaction matters more than the tail after it.

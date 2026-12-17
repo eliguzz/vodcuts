@@ -60,6 +60,25 @@ class BearerAuthMiddleware:
         await self.app(scope, receive, send)
 
 
+class UploadLimitMiddleware:
+    """Reject oversized requests by Content-Length, before the body is spooled to disk."""
+
+    def __init__(self, app, max_bytes: int) -> None:
+        self.app = app
+        self.max_bytes = max_bytes + 1024 * 1024  # room for the multipart framing
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            length = dict(scope.get("headers") or []).get(b"content-length", b"")
+            if length.isdigit() and int(length) > self.max_bytes:
+                resp = JSONResponse(
+                    {"detail": "Upload is too large (VODCUT_MAX_UPLOAD_MB)."}, status_code=413
+                )
+                await resp(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 def create_app(
     settings: Settings | None = None,
     transcriber: Any = None,
@@ -107,6 +126,7 @@ def create_app(
     app.state.service = service
     app.state.worker = worker
     app.state.settings = settings
+    app.add_middleware(UploadLimitMiddleware, max_bytes=settings.max_upload_bytes)
     app.add_middleware(BearerAuthMiddleware, api_key=settings.api_key)
 
     @app.exception_handler(ServiceError)

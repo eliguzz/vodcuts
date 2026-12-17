@@ -362,6 +362,7 @@ def briefs_from_api(
                 core_start=w["detector_window"][0],
                 core_end=w["detector_window"][1],
                 lines=[(ln["start"], ln["end"], ln["text"]) for ln in w["lines"]],
+                peak_sec=w.get("peak_sec"),
             )
         )
     return out

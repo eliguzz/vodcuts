@@ -109,6 +109,11 @@ def _stage2(
             core_start=max(0.0, c.vod_start_sec - c.slice_start_sec),
             core_end=min(c.slice_duration_sec, c.vod_end_sec - c.slice_start_sec),
             lines=phrase_lines(c.words),
+            peak_sec=(
+                None
+                if c.vod_peak_sec is None
+                else min(c.slice_duration_sec, max(0.0, c.vod_peak_sec - c.slice_start_sec))
+            ),
         )
         for c in cands
         if c.words

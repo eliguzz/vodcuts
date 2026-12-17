@@ -71,7 +71,3 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra"
-markers = [
-    "slow: tests that run real ffmpeg encodes (still < a few seconds each)",
-    "whisper: tests requiring faster-whisper + model download (opt-in via VODCUT_TEST_WHISPER=1)",
-]

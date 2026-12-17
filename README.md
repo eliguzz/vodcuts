@@ -177,7 +177,7 @@ difference, luminance-histogram distance, mean-luma jumps, and an optional chat 
 earlier for chat lag). Each signal is taken relative to a **rolling 120 s median**, so quiet and
 loud sessions, and mid-stream volume changes, normalize themselves. Each is then robust-z-scored
 (median/MAD) and soft-clipped with `tanh`. A weighted, 3 s-smoothed sum drives greedy peak
-picking with `min_len=15`, `max_len=55` and `min_gap=20` (biased toward the build-up before a
+picking with `min_len=15`, `max_len=60` and `min_gap=20` (biased toward the build-up before a
 peak), and every candidate carries a reason such as `loud spike (+24 dB); motion burst; chat
 surge (8.2 msg/s)`.
 
@@ -247,6 +247,7 @@ clips make good ground truth.
 ```bash
 uv venv && uv pip install -e '.[dev]'
 ruff check . && ruff format --check .
+pytest   # needs ffmpeg, no GPU or models
 ```
 
 The MCP server uses the official `mcp` SDK ≥ 2.3, in which `FastMCP` was renamed `MCPServer`.

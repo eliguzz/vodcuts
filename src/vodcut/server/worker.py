@@ -25,6 +25,7 @@ from vodcut.media.transcribe import Transcriber, WhisperTranscriber, words_to_te
 from vodcut.models import (
     DEFAULT_PILL_COLOR,
     CandidateStatus,
+    CaptionStyle,
     JobStatus,
     RenderConfig,
     RenderRequest,
@@ -161,6 +162,9 @@ class Worker:
                 j["curate_status"] = "pending"
             if j["curate_status"] == "pending" and j["status"] == JobStatus.READY.value:
                 n_c += self.enqueue_curate(j["id"])
+            elif j["status"] != JobStatus.READY.value:
+                # The last slice may have finished right before the shutdown.
+                await self.refresh_job(j["id"])
         if n_t or n_r or n_c:
             log.info(
                 "recovery: re-enqueued %d transcriptions, %d renders, %d curations", n_t, n_r, n_c
@@ -269,6 +273,9 @@ class Worker:
             r["clip_start_sec"],
             r["clip_end_sec"],
             RenderConfig.model_validate(r["config"]),
+            CaptionStyle(
+                font_path=str(self.settings.font_path) if self.settings.font_path else None
+            ),
         )
         s3_url = None
         if self.s3.enabled:

@@ -1,7 +1,7 @@
 """Headless "Pepper" caption renderer (Pillow RGBA strips, no browser).
 
 Only a compact transparent horizontal strip (``width × 0.16·height``) is rasterised; FFmpeg
-overlays it at ``y = 0.75·height − strip_h/2``. Frames are keyed by
+overlays it at ``y = caption_center·height − strip_h/2`` (750 px on 1920). Frames are keyed by
 ``(segment_idx, active_word_idx, anim_step)`` so identical frames are rendered once and the
 raw RGBA bytes are reused (an LRU keeps memory bounded on long clips).
 

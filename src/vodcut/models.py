@@ -156,7 +156,6 @@ class RenderConfig(BaseModel):
     overlay_fps: int = 30
     crf: int = 20
     preset: str = "veryfast"
-    snap_to_words: bool = True
 
     @field_validator("pill_color")
     @classmethod

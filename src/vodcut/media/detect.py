@@ -207,6 +207,8 @@ def _video_features(
             if not buf:
                 break
             n = len(buf) // fsize
+            if n == 0:  # truncated last frame
+                break
             frames = np.frombuffer(buf[: n * fsize], dtype=np.uint8).reshape(n, fsize)
             frames = frames.astype(np.float32)
             hist = np.stack([np.bincount(f.astype(np.int32) >> 4, minlength=16) for f in frames])
